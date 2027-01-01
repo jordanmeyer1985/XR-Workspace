@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XR Workspace</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px;
+    background: #0b1220;
+    color: white;
+    font-family: Arial, sans-serif;
+  }
+  h1 { color: #60a5fa; }
+  p, li { line-height: 1.6; }
+  button {
+    padding: 12px 18px;
+    margin: 6px 4px;
+    background: #2563eb;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 15px;
+  }
+  button:hover { background: #1d4ed8; }
+  button:focus-visible, textarea:focus-visible {
+    outline: 3px solid #93c5fd;
+  }
+  .box {
+    background: #17243a;
+    padding: 20px;
+    margin: 15px 0;
+    border-radius: 12px;
+  }
+  .hidden { display: none; }
+  textarea {
+    width: 100%;
+    height: 120px;
+    background: #0b1220;
+    color: white;
+    border: 1px solid #64748b;
+    border-radius: 6px;
+    padding: 10px;
+  }
+  .screens {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+  .screen {
+    border: 2px solid #3b82f6;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .screen h3 {
+    text-align: center;
+    background: #1e3a5f;
+    margin: 0;
+    padding: 10px;
+  }
+  video {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: black;
+    display: block;
+  }
+  #status { color: #86efac; }
+  @media(max-width: 800px) {
+    .screens { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<h1>🥽 XR Workspace</h1>
+<p>Welcome! Let's connect your laptop to your headset.</p>
+
+<div class="box">
+  <h2>Step 1: Which device are you using?</h2>
+  <button onclick="choose('laptop')">💻 My Laptop</button>
+  <button onclick="choose('headset')">🥽 My Headset</button>
+  <button onclick="reset()">Start Over</button>
+  <p id="status">Choose your device above.</p>
+</div>
+
+<div id="laptop" class="box hidden">
+  <h2>💻 Laptop Instructions</h2>
+  <ol>
+    <li>Click "Share My Screen."</li>
+    <li>Choose your screen when Chrome asks.</li>
+    <li>Click "Share."</li>
+    <li>Wait for the connection message to appear.</li>
+    <li>Copy that message to your headset using an approved method.</li>
+    <li>Get the reply message from your headset.</li>
+    <li>Paste the reply below and click "Connect."</li>
+  </ol>
+
+  <button onclick="startShare()">Share My Screen</button>
+
+  <h3>Message for Headset</h3>
+  <textarea id="offer" readonly></textarea>
+  <button onclick="copyText('offer')">Copy Message</button>
+
+  <h3>Paste Headset Reply Here</h3>
+  <textarea id="answerInput"></textarea>
+  <button onclick="finishConnection()">Connect</button>
+</div>
+
+<div id="headset" class="box hidden">
+  <h2>🥽 Headset Instructions</h2>
+  <ol>
+    <li>Get the connection message from your laptop.</li>
+    <li>Paste it into the box below.</li>
+    <li>Click "Create Reply."</li>
+    <li>Copy the reply back to your laptop using an approved method.</li>
+    <li>Finish connecting on the laptop.</li>
+  </ol>
+
+  <h3>Paste Laptop Message Here</h3>
+  <textarea id="offerInput"></textarea>
+  <button onclick="createReply()">Create Reply</button>
+
+  <h3>Reply for Laptop</h3>
+  <textarea id="answer" readonly></textarea>
+  <button onclick="copyText('answer')">Copy Reply</button>
+</div>
+
+<div class="box">
+  <h2>🖥️ Your Three Screens</h2>
+  <div class="screens">
+    <div class="screen">
+      <h3>Screen 1</h3>
+      <video autoplay playsinline muted></video>
+    </div>
+    <div class="screen">
+      <h3>Screen 2</h3>
+      <video autoplay playsinline muted></video>
+    </div>
+    <div class="screen">
+      <h3>Screen 3</h3>
+      <video autoplay playsinline muted></video>
+    </div>
+  </div>
+  <p>
+    All three screens show the same laptop picture.
+    Separate Windows monitors are a future feature.
+  </p>
+</div>
+
+<div class="box">
+  <h2>Important</h2>
+  <p>
+    Only share a company screen with your personal headset
+    if your IT department approves.
+    Connection messages contain network information.
+    Do not post them publicly.
+  </p>
+</div>
+
+<script>
+let pc = null;
+let stream = null;
+
+const config = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" }
+  ]
+};
+
+const videos = document.querySelectorAll("video");
+
+function status(message) {
+  document.getElementById("status").textContent = message;
+}
+
+function choose(device) {
+  reset();
+
+  document.getElementById("laptop").classList.add("hidden");
+  document.getElementById("headset").classList.add("hidden");
+
+  document.getElementById(device).classList.remove("hidden");
+
+  status("Follow the steps below.");
+}
+
+function makeConnection() {
+  pc = new RTCPeerConnection(config);
+
+  pc.ontrack = event => {
+    const incoming = event.streams[0];
+
+    videos.forEach(video => {
+      video.srcObject = incoming;
+      video.play().catch(() => {});
+    });
+  };
+
+  pc.onconnectionstatechange = () => {
+    status("Connection: " + pc.connectionState);
+  };
+
+  return pc;
+}
+
+function waitForICE(connection) {
+  return new Promise((resolve, reject) => {
+    if (connection.iceGatheringState === "complete") {
+      resolve();
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      connection.removeEventListener(
+        "icegatheringstatechange", check
+      );
+      reject(new Error("Connection setup timed out."));
+    }, 20000);
+
+    function check() {
+      if (connection.iceGatheringState === "complete") {
+        clearTimeout(timer);
+        connection.removeEventListener(
+          "icegatheringstatechange", check
+        );
+        resolve();
+      }
+    }
+
+    connection.addEventListener(
+      "icegatheringstatechange", check
+    );
+  });
+}
+
+async function startShare() {
+  try {
+    if (pc) {
+      status("Click Start Over before sharing again.");
+      return;
+    }
+
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: false
+    });
+
+    videos.forEach(video => {
+      video.srcObject = stream;
+      video.play().catch(() => {});
+    });
+
+    makeConnection();
+
+    stream.getTracks().forEach(track => {
+      pc.addTrack(track, stream);
+    });
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+
+    status("Preparing your connection message...");
+
+    await waitForICE(pc);
+
+    document.getElementById("offer").value =
+      JSON.stringify(pc.localDescription);
+
+    status("Message ready! Copy it to your headset.");
+
+  } catch (error) {
+    status("Screen sharing error: " + error.message);
+  }
+}
+
+async function createReply() {
+  try {
+    if (pc) {
+      status("Click Start Over before trying again.");
+      return;
+    }
+
+    const text = document.getElementById("offerInput").value;
+    const offer = JSON.parse(text);
+
+    if (offer.type !== "offer") {
+      throw new Error("This is not a laptop connection message.");
+    }
+
+    makeConnection();
+
+    await pc.setRemoteDescription(offer);
+
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+
+    status("Preparing your reply...");
+
+    await waitForICE(pc);
+
+    document.getElementById("answer").value =
+      JSON.stringify(pc.localDescription);
+
+    status("Reply ready! Copy it back to your laptop.");
+
+  } catch (error) {
+    status("Could not create reply: " + error.message);
+  }
+}
+
+async function finishConnection() {
+  try {
+    if (!pc) {
+      throw new Error("Share your laptop screen first.");
+    }
+
+    const text = document.getElementById("answerInput").value;
+    const answer = JSON.parse(text);
+
+    if (answer.type !== "answer") {
+      throw new Error("This is not a headset reply.");
+    }
+
+    await pc.setRemoteDescription(answer);
+
+    status("Connecting to your headset...");
+
+  } catch (error) {
+    status("Connection error: " + error.message);
+  }
+}
+
+async function copyText(id) {
+  const element = document.getElementById(id);
+
+  try {
+    await navigator.clipboard.writeText(element.value);
+    status("Copied! Move this text to your other device.");
+  } catch {
+    element.focus();
+    element.select();
+    status("Press Ctrl+C to copy the selected text.");
+  }
+}
+
+function reset() {
+  if (stream) {
+    stream.getTracks().forEach(track => track.stop());
+  }
+
+  if (pc) {
+    pc.close();
+  }
+
+  pc = null;
+  stream = null;
+
+  videos.forEach(video => {
+    video.srcObject = null;
+  });
+
+  ["offer", "answer", "offerInput", "answerInput"]
+    .forEach(id => {
+      document.getElementById(id).value = "";
+    });
+
+  status("Ready to begin.");
+}
+</script>
+
+</body>
+</html>
